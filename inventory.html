@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventory</title>
+<meta name="claude:search" content="A local inventory tracker with two tabs: a form to add a product with a photo, vendor, price, phone, address, quantity, notes and date, and a spreadsheet view of every saved item. Items are kept in the browser's own storage on this computer, with search, sorting, editing, CSV export and backup files.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#eef2f4);--mute:light-dark(#5b6670,#9aa8b1);--red:#e3120b;--slate:light-dark(#2e6f8e,#7fb6cf);--panel:light-dark(#e3ecf0,#1a2830);--line:light-dark(#d3dde2,#2b3b44);--field:light-dark(#fff,#0c1418)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.05;margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:6px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:500}
+button.primary{background:var(--red);border-color:var(--red);color:#fff}
+button:focus-visible,input:focus-visible,textarea:focus-visible,.tab:focus-visible,label.drop:focus-within{outline:3px solid var(--slate);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{border-bottom:1px solid var(--line)}
+header .wrap{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px;padding-top:20px}
+.brand{display:flex;align-items:center;gap:12px;padding-bottom:14px}
+.brand i{display:block;width:14px;height:32px;background:var(--red)}
+.brand h1{font-size:clamp(28px,5vw,40px)}
+nav{display:flex;gap:4px}
+.tab{min-height:48px;padding:0 18px;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;color:var(--mute);font-weight:600}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--red)}
+.tab b{display:inline-block;min-width:22px;padding:0 6px;margin-left:6px;border-radius:11px;background:var(--panel);font-size:13px;color:var(--ink)}
+#status{display:none;background:var(--panel);padding:10px 16px;font-size:14px}
+#warn{display:none;background:var(--red);color:#fff;padding:10px 16px;font-size:14px}
+</style>
+<header>
+  <div class="wrap">
+    <div class="brand"><i></i><h1>Inventory</h1></div>
+    <nav role="tablist">
+      <button class="tab" role="tab" id="t-add" aria-selected="true" aria-controls="add">Add item</button>
+      <button class="tab" role="tab" id="t-sheet" aria-selected="false" aria-controls="sheet">Spreadsheet <b id="count">0</b></button>
+    </nav>
+  </div>
+</header>
+<div id="status"></div>
+<div id="warn">This browser won't let the page save. Items will be lost when you close it, so use Download backup before leaving.</div>
+
+<style>
+#add{padding:28px 0 48px}
+.form{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px}
+@media(max-width:780px){.form{grid-template-columns:minmax(0,1fr)}}
+label.drop{display:grid;place-items:center;aspect-ratio:4/3;background:var(--panel);border:2px dashed var(--line);border-radius:10px;cursor:pointer;overflow:hidden;position:relative;text-align:center;color:var(--mute)}
+label.drop.over{border-color:var(--slate)}
+label.drop img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--panel)}
+label.drop svg{width:56px;height:56px;margin:0 auto 8px;display:block;color:var(--slate)}
+label.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.imgrow{display:flex;justify-content:space-between;gap:8px;margin-top:8px;font-size:14px;color:var(--mute)}
+.imgrow button{min-height:36px;font-size:14px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+@media(max-width:520px){.fields{grid-template-columns:minmax(0,1fr)}}
+.f{display:grid;gap:4px}.f.full{grid-column:1/-1}
+.f span{font-size:14px;font-weight:500;color:var(--mute)}
+.f input,.f textarea{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--field);font-size:16px}
+.f textarea{min-height:90px;resize:vertical}
+.acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:6px}
+#editing{display:none;font-size:14px;color:var(--slate);font-weight:500}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:6px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+</style>
+<main>
+<section id="add" role="tabpanel" aria-labelledby="t-add">
+  <div class="wrap">
+    <form id="form" class="form" novalidate>
+      <div>
+        <label class="drop" id="drop">
+          <input type="file" id="img" accept="image/*">
+          <div id="ph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="15" rx="2"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-8 8"/></svg>Tap to add a photo<br><small>or drop an image here</small></div>
+        </label>
+        <div class="imgrow"><span id="imginfo">No photo</span><button type="button" id="clearimg" hidden>Remove photo</button></div>
+      </div>
+      <div class="fields">
+        <label class="f full"><span>Product name</span><input id="name" required autocomplete="off"></label>
+        <label class="f"><span>Vendor name</span><input id="vendor" autocomplete="off"></label>
+        <label class="f"><span>Price</span><input id="price" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00"></label>
+        <label class="f"><span>Phone number</span><input id="phone" type="tel" autocomplete="off"></label>
+        <label class="f"><span>Quantity</span><input id="qty" type="number" step="1" min="0" inputmode="numeric" placeholder="0"></label>
+        <label class="f full"><span>Address</span><input id="address" autocomplete="off"></label>
+        <label class="f"><span>Date</span><input id="date" type="date"></label>
+        <label class="f full"><span>Notes</span><textarea id="notes"></textarea></label>
+        <div class="acts">
+          <button class="primary" type="submit" id="save">Save item</button>
+          <button type="button" id="clearform">Clear form</button>
+          <span id="editing">Editing a saved item</span>
+        </div>
+        <div class="acts" style="margin-top:0"><small id="where" style="color:var(--mute)">Checking storage…</small>
+        </div>
+      </div>
+    </form>
+  </div>
+</section>
+
+<style>
+#sheet{padding:24px 0 48px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:18px}
+.figs div{background:var(--panel);padding:14px 16px}
+.figs span{display:block;font-size:14px;color:var(--mute)}
+.figs strong{font:600 clamp(22px,4vw,34px)/1.1 "Source Serif 4",Georgia,serif}
+.figs div:last-child strong{color:var(--red)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.bar input{flex:1 1 220px;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--field);font-size:16px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+th{background:var(--panel);font-weight:600;white-space:nowrap;position:sticky;top:0;cursor:pointer;user-select:none}
+th.no{cursor:default}
+th[aria-sort=ascending]::after{content:" ▲";font-size:10px}th[aria-sort=descending]::after{content:" ▼";font-size:10px}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.notes{min-width:180px;white-space:pre-wrap}
+tbody tr:nth-child(even) td{background:light-dark(#f6f9fa,#141f25)}
+td img{width:56px;height:56px;object-fit:cover;border-radius:4px;cursor:zoom-in;display:block}
+td .rb{display:flex;gap:6px}td .rb button{min-height:36px;padding:0 10px;font-size:13px}
+td .rb .del{color:var(--red)}
+.tw{max-height:70vh;border:1px solid var(--line)}
+.tw table{border:0}
+.empty{padding:40px 16px;text-align:center;color:var(--mute);background:var(--panel)}
+.note{font-size:13px;color:var(--mute);margin-top:12px}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:20px;max-width:min(92vw,900px)}
+dialog::backdrop{background:#0009}
+dialog img{max-width:100%;max-height:75vh;display:block;margin:0 auto 12px}
+dialog .row{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+</style>
+<section id="sheet" role="tabpanel" aria-labelledby="t-sheet" hidden>
+  <div class="wrap">
+    <div class="figs">
+      <div><span>Items</span><strong id="f-items">0</strong></div>
+      <div><span>Total quantity</span><strong id="f-qty">0</strong></div>
+      <div><span>Stock value (price × qty)</span><strong id="f-val">$0.00</strong></div>
+    </div>
+    <div class="bar">
+      <input id="q" type="search" placeholder="Search product, vendor, notes…">
+      <button type="button" id="csv">Download CSV (Excel)</button>
+      <button type="button" id="backup">Download backup</button>
+      <button type="button" id="restore">Restore backup</button>
+      <input type="file" id="restorefile" accept=".json,application/json" hidden>
+    </div>
+    <div class="tw scroll" id="tw"></div>
+    <p class="note" id="note">Saved in this browser on this computer only. Use Download backup now and then. It keeps photos too, and Restore backup brings everything back.</p>
+  </div>
+</section>
+</main>
+
+<dialog id="dlg"><div id="dlgbody"></div><div class="row" id="dlgrow"></div></dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const money = n => (Number(n)||0).toLocaleString(undefined,{style:'currency',currency:'USD'});
+const FIELDS = ['name','vendor','price','phone','address','qty','notes','date'];
+
+/* ---------- storage (IndexedDB, falls back to memory) ---------- */
+let db = null, mem = new Map(), items = [], mode = 'local', cdb = null, assets = null, dl = null, inArtifact = false;
+function status(t){ const el=$('status'); el.textContent=t||''; el.style.display=t?'block':'none'; }
+const toBlob = d => { const b=atob(d.split(',')[1]); const u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return new Blob([u],{type:'image/jpeg'}); };
+function openDB(){
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open('inventory-db', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('items', {keyPath:'id'});
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => res(null);
+    } catch(e){ res(null); }
+  });
+}
+function tx(mode, fn){
+  if(!db) return Promise.resolve(fn(null));
+  return new Promise((res, rej) => {
+    const t = db.transaction('items', mode), s = t.objectStore('items');
+    let out; const r = fn(s);
+    if(r && 'onsuccess' in r) r.onsuccess = () => out = r.result;
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error);
+  });
+}
+const LS='inventory-items';
+const lsGet = () => { try { return JSON.parse(localStorage.getItem(LS) || '[]'); } catch(e){ return []; } };
+const getAll = () => mode==='ls' ? Promise.resolve(lsGet()) : db ? tx('readonly', s => s.getAll()) : Promise.resolve([...mem.values()]);
+const put = it => mode==='ls' ? new Promise((res,rej) => { try { const a = lsGet().filter(x => x.id !== it.id); a.push(it); localStorage.setItem(LS, JSON.stringify(a)); res(); } catch(e){ rej(new Error('this browser is out of space for photos. Download a backup, then remove some photos')); } }) : mode==='cloud' ? cdb.doc('items/'+it.id).set(JSON.parse(JSON.stringify(it))) : db ? tx('readwrite', s => s.put(it)) : (mem.set(it.id, it), Promise.resolve());
+const del = id => mode==='ls' ? (localStorage.setItem(LS, JSON.stringify(lsGet().filter(x => x.id !== id))), Promise.resolve()) : mode==='cloud' ? cdb.doc('items/'+id).delete() : db ? tx('readwrite', s => s.delete(id)) : (mem.delete(id), Promise.resolve());
+
+/* ---------- tabs ---------- */
+function show(which){
+  const sheet = which === 'sheet';
+  $('add').hidden = sheet; $('sheet').hidden = !sheet;
+  $('t-add').setAttribute('aria-selected', !sheet); $('t-sheet').setAttribute('aria-selected', sheet);
+  try { if(location.hash !== '#'+which) history.replaceState(null,'','#'+which); } catch(e){}
+  if(sheet) render();
+}
+$('t-add').onclick = () => show('add');
+$('t-sheet').onclick = () => show('sheet');
+addEventListener('hashchange', () => show(location.hash === '#sheet' ? 'sheet' : 'add'));
+
+/* ---------- toast & dialog ---------- */
+let tt;
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('on'),2200); }
+function ask(html, buttons){
+  return new Promise(res => {
+    $('dlgbody').innerHTML = html;
+    $('dlgrow').innerHTML = buttons.map((b,i)=>`<button type="button" data-i="${i}" class="${b.primary?'primary':''}">${esc(b.label)}</button>`).join('');
+    const d = $('dlg');
+    $('dlgrow').onclick = e => { const i = e.target.dataset.i; if(i!=null){ d.close(); res(buttons[i].value); } };
+    d.onclose = () => res(undefined);
+    d.showModal();
+  });
+}
+
+/* ---------- image handling (resized so storage stays small) ---------- */
+let image = null;
+function loadImage(file){
+  if(!file) return;
+  const okType = !file.type || file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif|bmp|avif)$/i.test(file.name||'');
+  if(!okType) return toast('That file is not an image');
+  $('imginfo').textContent = 'Loading photo…';
+  const small = (mode==='cloud' && !assets) || mode==='ls';
+  const finish = (src, w, h) => {
+    try {
+      const max = small ? 700 : 1280, k = Math.min(1, max / Math.max(w, h));
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w*k)); c.height = Math.max(1, Math.round(h*k));
+      c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+      setImage(c.toDataURL('image/jpeg', small ? 0.7 : 0.82));
+    } catch(e){ fail(); }
+  };
+  const fail = () => {
+    setImage(image);
+    toast(/\.(heic|heif)$/i.test(file.name||'') || /hei[cf]/i.test(file.type) ? "This browser can't read HEIC photos. Take a screenshot of it or set your camera to 'Most Compatible'." : "Couldn't read that photo. Try another one.");
+  };
+  const viaBitmap = () => {
+    if(!window.createImageBitmap) return fail();
+    createImageBitmap(file).then(bm => finish(bm, bm.width, bm.height)).catch(fail);
+  };
+  try {
+    const r = new FileReader();
+    r.onload = () => { const im = new Image(); im.onload = () => finish(im, im.naturalWidth, im.naturalHeight); im.onerror = viaBitmap; im.src = r.result; };
+    r.onerror = viaBitmap;
+    r.readAsDataURL(file);
+  } catch(e){ viaBitmap(); }
+}
+function setImage(data){
+  image = data || null;
+  const drop = $('drop'); drop.querySelector('img')?.remove();
+  $('ph').hidden = !!image; $('clearimg').hidden = !image;
+  if(image){ const i = document.createElement('img'); i.src = image; i.alt = 'Product photo'; drop.appendChild(i); }
+  $('imginfo').textContent = image ? 'Photo added' : 'No photo';
+}
+$('img').onchange = e => { loadImage(e.target.files[0]); e.target.value = ''; };
+$('clearimg').onclick = () => setImage(null);
+const drop = $('drop');
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => loadImage(e.dataTransfer.files[0]));
+addEventListener('paste', e => { if($('add').hidden) return; const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/')); if(f) loadImage(f); });
+
+/* ---------- form ---------- */
+let editId = null;
+function resetForm(){
+  $('form').reset(); setImage(null); $('date').value = today();
+  editId = null; $('editing').style.display = 'none'; $('save').textContent = 'Save item';
+}
+$('clearform').onclick = resetForm;
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  await ready;
+  const name = $('name').value.trim();
+  if(!name){ $('name').focus(); return toast('Add a product name first'); }
+  const old = editId ? items.find(i => i.id === editId) : null;
+  let img = image, imageId = image && image === old?.image ? old?.imageId : undefined;
+  $('save').disabled = true;
+  if(mode==='cloud' && assets && img && img.startsWith('data:')){
+    try { toast('Uploading photo…'); const r = await assets.upload(toBlob(img)); img = r.url; imageId = r.id; }
+    catch(err){ $('save').disabled = false; return toast('Photo upload failed: ' + (err?.message || 'try again')); }
+  }
+  const it = {
+    id: editId || (crypto.randomUUID ? crypto.randomUUID() : Date.now()+'-'+Math.random().toString(36).slice(2)),
+    name, vendor:$('vendor').value.trim(), price:$('price').value, phone:$('phone').value.trim(),
+    address:$('address').value.trim(), qty:$('qty').value, notes:$('notes').value.trim(),
+    date:$('date').value || today(), image: img || null, imageId: imageId || null,
+    created: old?.created || new Date().toISOString(), updated: new Date().toISOString()
+  };
+  try { await put(it); } catch(err){ $('save').disabled = false; return toast('Could not save: ' + (err?.message || 'storage full?')); }
+  $('save').disabled = false;
+  await refresh();
+  toast(editId ? 'Changes saved' : `Saved “${name}”`);
+  const wasEdit = !!editId; resetForm();
+  if(wasEdit) show('sheet'); else $('name').focus();
+};
+function edit(id){
+  const it = items.find(i => i.id === id); if(!it) return;
+  FIELDS.forEach(f => $(f).value = it[f] ?? '');
+  setImage(it.image); editId = id;
+  $('editing').style.display = 'inline'; $('save').textContent = 'Save changes';
+  show('add'); $('name').focus();
+}
+
+/* ---------- spreadsheet ---------- */
+const COLS = [
+  {k:'image', l:'Photo', no:true},
+  {k:'name', l:'Product'}, {k:'vendor', l:'Vendor'},
+  {k:'price', l:'Price', n:true}, {k:'qty', l:'Qty', n:true}, {k:'total', l:'Total', n:true},
+  {k:'phone', l:'Phone'}, {k:'address', l:'Address'}, {k:'date', l:'Date'}, {k:'notes', l:'Notes'},
+  {k:'_', l:'', no:true}
+];
+let sortK = 'date', sortDir = -1;
+const val = (it,k) => k==='total' ? (Number(it.price)||0)*(Number(it.qty)||0) : (k==='price'||k==='qty') ? Number(it[k])||0 : String(it[k]??'').toLowerCase();
+function filtered(){
+  const q = $('q').value.trim().toLowerCase();
+  let list = q ? items.filter(it => ['name','vendor','phone','address','notes','date'].some(k => String(it[k]??'').toLowerCase().includes(q))) : items.slice();
+  return list.sort((a,b) => { const x=val(a,sortK), y=val(b,sortK); return (x<y?-1:x>y?1:0)*sortDir || (b.created||'').localeCompare(a.created||''); });
+}
+function render(){
+  const list = filtered();
+  const tq = list.reduce((s,i)=>s+(Number(i.qty)||0),0), tv = list.reduce((s,i)=>s+(Number(i.price)||0)*(Number(i.qty)||0),0);
+  $('f-items').textContent = list.length; $('f-qty').textContent = tq.toLocaleString(); $('f-val').textContent = money(tv);
+  if(!items.length){ $('tw').innerHTML = '<div class="empty">No items yet. Add one on the Add item tab and it will show up here.</div>'; return; }
+  if(!list.length){ $('tw').innerHTML = '<div class="empty">Nothing matches that search.</div>'; return; }
+  $('tw').innerHTML = `<table><thead><tr>${COLS.map(c=>`<th class="${c.no?'no':''}" data-k="${c.k}" ${c.k===sortK?`aria-sort="${sortDir>0?'ascending':'descending'}"`:''}>${c.l}</th>`).join('')}</tr></thead><tbody>${
+    list.map(it => `<tr data-id="${esc(it.id)}">
+      <td>${it.image?`<img src="${esc(it.image)}" alt="${esc(it.name)}" data-zoom>`:''}</td>
+      <td><strong>${esc(it.name)}</strong></td><td>${esc(it.vendor)}</td>
+      <td class="n">${it.price!==''&&it.price!=null?money(it.price):''}</td>
+      <td class="n">${esc(it.qty)}</td>
+      <td class="n">${it.price!==''&&it.qty!==''?money((Number(it.price)||0)*(Number(it.qty)||0)):''}</td>
+      <td>${esc(it.phone)}</td><td>${esc(it.address)}</td><td style="white-space:nowrap">${esc(it.date)}</td>
+      <td class="notes">${esc(it.notes)}</td>
+      <td><div class="rb"><button type="button" data-edit>Edit</button><button type="button" class="del" data-del>Delete</button></div></td>
+    </tr>`).join('')}</tbody></table>`;
+}
+$('q').oninput = render;
+$('tw').onclick = async e => {
+  const th = e.target.closest('th');
+  if(th && !th.classList.contains('no')){ const k = th.dataset.k; sortDir = k===sortK ? -sortDir : 1; sortK = k; return render(); }
+  const tr = e.target.closest('tr[data-id]'); if(!tr) return;
+  const it = items.find(i => i.id === tr.dataset.id); if(!it) return;
+  if(e.target.closest('[data-edit]')) return edit(it.id);
+  if(e.target.closest('[data-del]')){
+    const ok = await ask(`<h2 style="font-size:24px;margin-bottom:8px">Delete “${esc(it.name)}”?</h2><p>This removes it from this browser. It can't be undone unless you have a backup.</p>`,
+      [{label:'Cancel', value:false},{label:'Delete', value:true, primary:true}]);
+    if(ok){ try { await del(it.id); } catch(err){ return toast('Could not delete: ' + (err?.message||'')); } if(assets && it.imageId) assets.delete(it.imageId).catch(()=>{}); await refresh(); toast('Deleted'); }
+  }
+  if(e.target.closest('[data-zoom]')) ask(`<img src="${esc(it.image)}" alt="${esc(it.name)}"><p style="margin:0"><strong>${esc(it.name)}</strong> ${it.vendor?'· '+esc(it.vendor):''}</p>`, [{label:'Close', value:null}]);
+};
+
+/* ---------- export / backup ---------- */
+async function download(name, text, type){
+  if(dl){ try { await dl.save({filename:name, data:text}); toast('Downloaded ' + name); } catch(e){ if(e?.code!=='declined') toast('Could not download: ' + (e?.message||'')); } return; }
+  if(inArtifact) return toast('Downloads are not available here');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+$('csv').onclick = () => {
+  const head = ['Product','Vendor','Price','Quantity','Total','Phone','Address','Date','Notes','Has photo'];
+  const q = v => `"${String(v??'').replace(/"/g,'""')}"`;
+  const rows = filtered().map(it => [it.name,it.vendor,it.price,it.qty,(it.price!==''&&it.qty!=='')?((Number(it.price)||0)*(Number(it.qty)||0)).toFixed(2):'',it.phone,it.address,it.date,it.notes,it.image?'yes':'no'].map(q).join(','));
+  download(`inventory-${today()}.csv`, '﻿' + [head.map(q).join(','), ...rows].join('\r\n'), 'text/csv');
+};
+$('backup').onclick = () => download(`inventory-backup-${today()}.json`, JSON.stringify({app:'inventory', version:1, saved:new Date().toISOString(), items}), 'application/json');
+$('restore').onclick = () => $('restorefile').click();
+$('restorefile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if(!f) return;
+  try {
+    const data = JSON.parse(await f.text()); const list = Array.isArray(data) ? data : data.items;
+    if(!Array.isArray(list)) throw new Error('not a backup file');
+    const ok = await ask(`<h2 style="font-size:24px;margin-bottom:8px">Restore ${list.length} items?</h2><p>Items in the backup are added. Ones with the same ID are replaced by the backup's version.</p>`,
+      [{label:'Cancel', value:false},{label:'Restore', value:true, primary:true}]);
+    if(!ok) return;
+    for(const it of list) if(it && it.id && it.name) await put(it);
+    await refresh(); toast(`Restored ${list.length} items`);
+  } catch(err){ toast('That file is not an inventory backup'); }
+};
+
+/* ---------- start ---------- */
+function paint(){ $('count').textContent = items.length; if(!$('sheet').hidden) render(); }
+async function refresh(){ if(mode!=='cloud') items = await getAll(); paint(); }
+let readyRes; const ready = new Promise(r => readyRes = r);
+(async () => {
+  $('date').value = today();
+  show(location.hash === '#sheet' ? 'sheet' : 'add');
+  let use = null;
+  for(let i=0; i<(location.protocol==='file:'?1:15) && !use; i++){ use = window.claude && window.claude.use; if(!use) await new Promise(r => setTimeout(r, 100)); }
+  if(use){
+    inArtifact = true;
+    status('Connecting to your saved items…');
+    try { cdb = await window.claude.use('db'); } catch(e){ cdb = null; }
+    if(cdb){
+      mode = 'cloud'; $('where').textContent = 'Saving to your Claude account ✓';
+      try { assets = await window.claude.use('assets'); } catch(e){}
+      try { dl = await window.claude.use('downloads'); } catch(e){}
+      $('note').textContent = 'Saved to your Claude account and private to you, so it shows up on any device where you open this page. Download CSV gives you a spreadsheet file for Excel.';
+      const timer = setTimeout(() => status("Can't reach your saved items yet. Check your connection; this page keeps trying."), 10000);
+      cdb.collection('items').onSnapshot(snap => {
+        items = snap.docs.map(d => ({...d.data(), id: d.id}));
+        if(!snap.metadata.fromCache){ clearTimeout(timer); status(''); }
+        paint();
+      }, err => { clearTimeout(timer); status('Saving is unavailable right now (' + (err?.message || err?.code || 'unknown') + '). Reload the page later.'); });
+      readyRes(); return;
+    }
+    status('');
+  }
+  try {
+    db = await openDB();
+    if(db){ await tx('readwrite', s => s.put({id:'__test', name:'test'})); const back = await tx('readonly', s => s.get('__test')); await tx('readwrite', s => s.delete('__test')); if(!back) throw 0; }
+  } catch(e){ db = null; }
+  if(!db){ try { localStorage.setItem('__t','1'); if(localStorage.getItem('__t')!=='1') throw 0; localStorage.removeItem('__t'); mode = 'ls'; } catch(e){} }
+  $('where').textContent = db ? 'Saving on this device, in this browser ✓' : mode==='ls' ? 'Saving on this device, in this browser ✓ (photos kept small)' : 'Not saving: this browser blocks storage here';
+  if(!db && mode!=='ls') $('warn').style.display = 'block';
+  try { navigator.storage?.persist?.()?.catch?.(()=>{}); } catch(e){}
+  await refresh(); readyRes();
+})();
+}
+</script>
+</body>
+</html>
